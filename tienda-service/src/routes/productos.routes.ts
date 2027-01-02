@@ -1,45 +1,53 @@
 import { Router } from "express";
-import { Producto } from "../models/producto.model";
+import { Producto, type TipoProducto } from "../models/producto.model.js";
 
+const TIPOS_VALIDOS: readonly TipoProducto[] = ["chasis", "arma", "escudo", "motor"];
 const router = Router();
 
-// GET /api/productos?tipo=arma&es_chatarra=false
-router.get("/", async (req, res) => {
+router.get("/", async (req, res, next) => {
   try {
     const filtro: Record<string, unknown> = {};
 
     if (typeof req.query.tipo === "string" && req.query.tipo.trim() !== "") {
-      filtro.tipo = req.query.tipo.trim();
+      const tipo = req.query.tipo.trim().toLowerCase() as TipoProducto;
+      if (!TIPOS_VALIDOS.includes(tipo)) {
+        res.status(400).json({ error: "Tipo de producto inválido" });
+        return;
+      }
+      filtro.tipo = tipo;
     }
 
-    if (req.query.es_chatarra === "true") {
-      filtro.es_chatarra = true;
-    } else if (req.query.es_chatarra === "false") {
-      filtro.es_chatarra = false;
+    if (req.query.es_chatarra === "true" || req.query.es_chatarra === "false") {
+      filtro.es_chatarra = req.query.es_chatarra === "true";
     }
 
-    const items = await Producto.find(filtro).lean();
-    return res.json(items);
-  } catch (error) {
-    console.error("Error al listar productos:", error);
-    return res.status(500).json({ error: "Error interno al consultar productos" });
+    if (typeof req.query.precio_max === "string" && req.query.precio_max.trim() !== "") {
+      const max = Number(req.query.precio_max);
+      if (Number.isNaN(max) || max < 0) {
+        res.status(400).json({ error: "precio_max debe ser un número >= 0" });
+        return;
+      }
+      filtro.precio_final = { $lte: max };
+    }
+
+    const productos = await Producto.find(filtro).lean().exec();
+    res.json(productos);
+  } catch (err) {
+    next(err);
   }
 });
 
-// GET /api/productos/:sku
-router.get("/:sku", async (req, res) => {
+router.get("/:sku", async (req, res, next) => {
   try {
     const sku = req.params.sku.trim().toUpperCase();
-    const item = await Producto.findOne({ sku }).lean();
-
-    if (!item) {
-      return res.status(404).json({ error: "Producto no encontrado" });
+    const producto = await Producto.findOne({ sku }).lean().exec();
+    if (!producto) {
+      res.status(404).json({ error: "Producto no encontrado" });
+      return;
     }
-
-    return res.json(item);
-  } catch (error) {
-    console.error("Error al buscar producto por SKU:", error);
-    return res.status(500).json({ error: "Error interno al buscar producto" });
+    res.json(producto);
+  } catch (err) {
+    next(err);
   }
 });
 
